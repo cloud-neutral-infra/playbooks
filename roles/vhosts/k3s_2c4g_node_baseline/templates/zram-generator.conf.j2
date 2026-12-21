@@ -1,0 +1,7 @@
+# Managed by Ansible (roles/vhosts/k3s_2c4g_node_baseline)
+# Target cap: {{ k3s_2c4g_node_baseline_zram.size_mib }} MiB (half RAM up to cap).
+# Fallback compression-algorithm on kernels without zstd: lz4
+[{{ k3s_2c4g_node_baseline_zram.device }}]
+zram-size = {{ k3s_2c4g_node_baseline_zram.size_expr }}
+compression-algorithm = {{ k3s_2c4g_node_baseline_zram.compression_algorithm }}
+swap-priority = {{ k3s_2c4g_node_baseline_zram.priority }}

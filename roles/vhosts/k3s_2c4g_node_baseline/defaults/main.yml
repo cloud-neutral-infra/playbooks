@@ -1,0 +1,58 @@
+---
+# Defaults for roles/vhosts/k3s_2c4g_node_baseline
+# Targets small 2 vCPU / 4 GiB Debian-family K3s nodes (e.g., single-node control planes).
+# Do not hardcode hostnames, IP addresses, or environment-specific targets here.
+
+k3s_2c4g_node_baseline_journald:
+  enabled: true
+  dropin_path: /etc/systemd/journald.conf.d/90-k3s-2c4g-limits.conf
+  service_dropin_enabled: true
+  service_dropin_path: /etc/systemd/system/systemd-journald.service.d/90-memory-limits.conf
+  compress: true
+  system_max_use: 200M
+  system_keep_free: 1G
+  system_max_file_size: 32M
+  max_file_sec: 1day
+  runtime_max_use: 64M
+  runtime_max_file_size: 16M
+  max_retention_sec: 7day
+  rate_limit_interval_sec: 30s
+  rate_limit_burst: 1000
+  sync_interval_sec: 5m
+  memory_high: 24M
+  memory_max: 48M
+  vacuum_size: 200M
+  vacuum_time: 7day
+
+k3s_2c4g_node_baseline_zram:
+  enabled: true
+  package_name: systemd-zram-generator
+  config_path: /etc/systemd/zram-generator.conf
+  modules_load_path: /etc/modules-load.d/zram.conf
+  device: zram0
+  swap_device: /dev/zram0
+  size_mib: 1536
+  size_expr: "min(ram / 2, 1536)"
+  # zstd offers better compression ratio on Debian 12 (CONFIG_CRYPTO_ZSTD=m, CONFIG_ZSTD_COMPRESS=m).
+  # Fallback option on kernels without zstd support: lz4
+  compression_algorithm: zstd
+  priority: 100
+
+k3s_2c4g_node_baseline_sysctl:
+  enabled: true
+  config_path: /etc/sysctl.d/90-zram-swap.conf
+  params:
+    vm.swappiness: 100
+    vm.page-cluster: 0
+    vm.vfs_cache_pressure: 100
+
+k3s_2c4g_node_baseline_k3s_swap_guard:
+  enabled: true
+  require_cgroup_v2: true
+  require_fail_swap_on_false: true
+  k3s_config_path: /etc/rancher/k3s/config.yaml
+  k3s_service_name: k3s.service
+  k3s_bin_path: /usr/local/bin/k3s
+  # Optional explicit override; otherwise auto-detected from k3s config.yaml or hostname.
+  node_name: ""
+  timeout_seconds: 15

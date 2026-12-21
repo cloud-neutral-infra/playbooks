@@ -1,0 +1,10 @@
+---
+- name: Render zram VM sysctl configuration
+  ansible.builtin.template:
+    src: 90-zram-swap.conf.j2
+    dest: "{{ k3s_2c4g_node_baseline_sysctl.config_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+  notify: Apply sysctl settings

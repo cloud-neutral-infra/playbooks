@@ -1,0 +1,114 @@
+---
+- name: Verify K3s and cgroup v2 safety invariants before enabling zram swap
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/files/check_k3s_swap_guard.py
+      --require-cgroup-v2={{ k3s_2c4g_node_baseline_k3s_swap_guard.require_cgroup_v2 | bool }}
+      --require-fail-swap-on-false={{ k3s_2c4g_node_baseline_k3s_swap_guard.require_fail_swap_on_false | bool }}
+      --k3s-config={{ k3s_2c4g_node_baseline_k3s_swap_guard.k3s_config_path }}
+      --k3s-service={{ k3s_2c4g_node_baseline_k3s_swap_guard.k3s_service_name }}
+      --k3s-bin={{ k3s_2c4g_node_baseline_k3s_swap_guard.k3s_bin_path }}
+      --node-name={{ k3s_2c4g_node_baseline_k3s_swap_guard.node_name }}
+      --timeout={{ k3s_2c4g_node_baseline_k3s_swap_guard.timeout_seconds }}
+    executable: /usr/bin/python3
+  register: k3s_2c4g_swap_guard_result
+  changed_when: false
+  check_mode: false
+  when: k3s_2c4g_node_baseline_k3s_swap_guard.enabled | bool
+
+- name: Show K3s swap safety guard result
+  ansible.builtin.debug:
+    var: k3s_2c4g_swap_guard_result.stdout_lines
+  when: k3s_2c4g_node_baseline_k3s_swap_guard.enabled | bool
+
+- name: Check zram kernel module availability
+  ansible.builtin.command:
+    argv: [modinfo, zram]
+  register: k3s_2c4g_zram_modinfo
+  changed_when: false
+  check_mode: false
+
+- name: Check zstd compression availability in kernel modules or crypto API
+  ansible.builtin.command:
+    argv: [modinfo, zstd_compress]
+  register: k3s_2c4g_zstd_modinfo
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: k3s_2c4g_node_baseline_zram.compression_algorithm == 'zstd'
+
+- name: Check zstd availability in /proc/crypto when module lookup misses
+  ansible.builtin.command:
+    argv: [grep, -q, -E, "^name[[:space:]]*:[[:space:]]*zstd$", /proc/crypto]
+  register: k3s_2c4g_zstd_proc_crypto
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - k3s_2c4g_node_baseline_zram.compression_algorithm == 'zstd'
+    - k3s_2c4g_zstd_modinfo.rc | default(1) != 0
+
+- name: Fail closed when zstd compression algorithm is unavailable
+  ansible.builtin.assert:
+    that:
+      - (k3s_2c4g_zstd_modinfo.rc | default(1) == 0) or (k3s_2c4g_zstd_proc_crypto.rc | default(1) == 0)
+    fail_msg: >-
+      zstd compression is unavailable in both kernel modules (zstd_compress)
+      and /proc/crypto. Override k3s_2c4g_node_baseline_zram.compression_algorithm
+      to 'lz4' if needed.
+  when: k3s_2c4g_node_baseline_zram.compression_algorithm == 'zstd'
+
+- name: Install systemd-zram-generator package
+  ansible.builtin.apt:
+    name: "{{ k3s_2c4g_node_baseline_zram.package_name }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Persist zram kernel module loading
+  ansible.builtin.copy:
+    dest: "{{ k3s_2c4g_node_baseline_zram.modules_load_path }}"
+    content: |
+      # Managed by Ansible (roles/vhosts/k3s_2c4g_node_baseline)
+      zram
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Check whether zram kernel module is loaded
+  ansible.builtin.stat:
+    path: /sys/module/zram
+  register: k3s_2c4g_zram_loaded
+
+- name: Load zram kernel module
+  ansible.builtin.command:
+    argv: [modprobe, zram]
+  when:
+    - not k3s_2c4g_zram_loaded.stat.exists | default(false) | bool
+    - not ansible_check_mode
+  changed_when: true
+
+- name: Render systemd-zram-generator configuration
+  ansible.builtin.template:
+    src: zram-generator.conf.j2
+    dest: "{{ k3s_2c4g_node_baseline_zram.config_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+  notify:
+    - Reload systemd
+    - Activate zram swap device
+
+- name: Check active swap devices
+  ansible.builtin.command:
+    argv: [swapon, --noheadings, --raw, --output=NAME]
+  register: k3s_2c4g_active_swaps
+  changed_when: false
+  check_mode: false
+
+- name: Activate zram swap device when not yet active
+  ansible.builtin.include_tasks: activate_zram.yml
+  when:
+    - k3s_2c4g_node_baseline_zram.swap_device not in (k3s_2c4g_active_swaps.stdout_lines | map('trim') | list)
+    - not ansible_check_mode
