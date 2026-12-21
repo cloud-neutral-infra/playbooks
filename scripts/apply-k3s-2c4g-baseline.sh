@@ -397,7 +397,7 @@ EOF
   fi
 
   local swap_active=false
-  if swapon --noheadings --raw --output=NAME | grep -Fxq "$ZRAM_SWAP_DEV"; then
+  if swapon --noheadings --raw --show=NAME | grep -Fxq "$ZRAM_SWAP_DEV"; then
     swap_active=true
   fi
 
@@ -408,7 +408,7 @@ EOF
     CHANGED=true
   fi
 
-  if ! swapon --noheadings --raw --output=NAME | grep -Fxq "$ZRAM_SWAP_DEV"; then
+  if ! swapon --noheadings --raw --show=NAME | grep -Fxq "$ZRAM_SWAP_DEV"; then
     die "Expected ${ZRAM_SWAP_DEV} to be active in swapon --show after setup"
   fi
 

@@ -102,7 +102,7 @@
 
 - name: Check active swap devices
   ansible.builtin.command:
-    argv: [swapon, --noheadings, --raw, --output=NAME]
+    argv: [swapon, --noheadings, --raw, --show=NAME]
   register: k3s_2c4g_active_swaps
   changed_when: false
   check_mode: false
