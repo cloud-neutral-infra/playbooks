@@ -1,0 +1,14 @@
+---
+- name: Reload systemd daemon to generate zram units
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Start systemd-zram-setup service
+  ansible.builtin.systemd_service:
+    name: "systemd-zram-setup@{{ k3s_2c4g_node_baseline_zram.device }}.service"
+    state: started
+
+- name: Start generated zram swap unit
+  ansible.builtin.systemd_service:
+    name: "dev-{{ k3s_2c4g_node_baseline_zram.device }}.swap"
+    state: started

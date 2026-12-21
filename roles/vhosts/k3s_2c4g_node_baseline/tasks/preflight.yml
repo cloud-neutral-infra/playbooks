@@ -1,0 +1,49 @@
+---
+- name: Assert target OS is Debian family
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.os_family == 'Debian'
+    fail_msg: >-
+      roles/vhosts/k3s_2c4g_node_baseline targets Debian/Ubuntu hosts with
+      systemd-zram-generator; got os_family={{ ansible_facts.os_family | default('unknown') }}.
+
+- name: Validate journald baseline policy parameters
+  ansible.builtin.assert:
+    that:
+      - k3s_2c4g_node_baseline_journald.system_max_use is match('^[1-9][0-9]*[KMG]$')
+      - k3s_2c4g_node_baseline_journald.system_keep_free is match('^[1-9][0-9]*[KMG]$')
+      - k3s_2c4g_node_baseline_journald.system_max_file_size is match('^[1-9][0-9]*[KMG]$')
+      - k3s_2c4g_node_baseline_journald.max_file_sec is match('^[1-9][0-9]*(s|sec|min|m|h|hour|day|week)$')
+      - k3s_2c4g_node_baseline_journald.runtime_max_use is match('^[1-9][0-9]*[KMG]$')
+      - k3s_2c4g_node_baseline_journald.runtime_max_file_size is match('^[1-9][0-9]*[KMG]$')
+      - k3s_2c4g_node_baseline_journald.max_retention_sec is match('^[1-9][0-9]*(day|days|week|weeks|month|months|year|years)$')
+      - k3s_2c4g_node_baseline_journald.rate_limit_interval_sec is match('^[1-9][0-9]*(s|sec|min|h)$')
+      - k3s_2c4g_node_baseline_journald.rate_limit_burst | int > 0
+      - k3s_2c4g_node_baseline_journald.sync_interval_sec is match('^[1-9][0-9]*(s|sec|min|m|h)$')
+      - k3s_2c4g_node_baseline_journald.memory_high is match('^[1-9][0-9]*[KMG]$')
+      - k3s_2c4g_node_baseline_journald.memory_max is match('^[1-9][0-9]*[KMG]$')
+      - k3s_2c4g_node_baseline_journald.vacuum_size is match('^[1-9][0-9]*[KMG]$')
+      - k3s_2c4g_node_baseline_journald.vacuum_time is match('^[1-9][0-9]*(day|days|week|weeks|month|months|year|years)$')
+  when: k3s_2c4g_node_baseline_journald.enabled | bool
+
+- name: Validate zram baseline policy parameters
+  ansible.builtin.assert:
+    that:
+      - k3s_2c4g_node_baseline_zram.device is match('^zram[0-9]+$')
+      - k3s_2c4g_node_baseline_zram.swap_device == '/dev/' ~ k3s_2c4g_node_baseline_zram.device
+      - k3s_2c4g_node_baseline_zram.size_mib | int > 0
+      - k3s_2c4g_node_baseline_zram.size_expr | length > 0
+      - k3s_2c4g_node_baseline_zram.compression_algorithm in ['zstd', 'lz4', 'lz4hc', 'lzo-rle', 'lzo']
+      - k3s_2c4g_node_baseline_zram.priority | int >= -1
+      - k3s_2c4g_node_baseline_zram.priority | int <= 32767
+  when: k3s_2c4g_node_baseline_zram.enabled | bool
+
+- name: Validate sysctl baseline policy parameters
+  ansible.builtin.assert:
+    that:
+      - k3s_2c4g_node_baseline_sysctl.params | length > 0
+      - k3s_2c4g_node_baseline_sysctl.params['vm.swappiness'] | int >= 0
+      - k3s_2c4g_node_baseline_sysctl.params['vm.swappiness'] | int <= 200
+      - k3s_2c4g_node_baseline_sysctl.params['vm.page-cluster'] | int >= 0
+      - k3s_2c4g_node_baseline_sysctl.params['vm.vfs_cache_pressure'] | int > 0
+  when: k3s_2c4g_node_baseline_sysctl.enabled | bool

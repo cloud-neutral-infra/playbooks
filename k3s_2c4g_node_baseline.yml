@@ -1,0 +1,10 @@
+---
+# Apply 2c4g K3s host baseline (journald limits, zstd zram swap, VM sysctls).
+# Inventory comes from the caller (normally inventory/terraform_cmdb.py).
+# Override target group/host with -e k3s_2c4g_node_baseline_target=<selector> or --limit.
+- name: Apply K3s 2c4g node host baseline
+  hosts: "{{ k3s_2c4g_node_baseline_target | default('k3s') }}"
+  become: true
+  gather_facts: true
+  roles:
+    - role: vhosts/k3s_2c4g_node_baseline

@@ -1,0 +1,5 @@
+# Managed by Ansible (roles/vhosts/k3s_2c4g_node_baseline)
+# Tuned for in-memory compressed zram swap on 2c4g K3s nodes.
+{% for key, value in k3s_2c4g_node_baseline_sysctl.params.items() %}
+{{ key }} = {{ value }}
+{% endfor %}

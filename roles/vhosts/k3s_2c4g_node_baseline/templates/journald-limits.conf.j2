@@ -1,0 +1,13 @@
+# Managed by Ansible (roles/vhosts/k3s_2c4g_node_baseline)
+[Journal]
+Compress={{ 'yes' if k3s_2c4g_node_baseline_journald.compress | bool else 'no' }}
+SystemMaxUse={{ k3s_2c4g_node_baseline_journald.system_max_use }}
+SystemKeepFree={{ k3s_2c4g_node_baseline_journald.system_keep_free }}
+SystemMaxFileSize={{ k3s_2c4g_node_baseline_journald.system_max_file_size }}
+MaxFileSec={{ k3s_2c4g_node_baseline_journald.max_file_sec }}
+MaxRetentionSec={{ k3s_2c4g_node_baseline_journald.max_retention_sec }}
+RuntimeMaxUse={{ k3s_2c4g_node_baseline_journald.runtime_max_use }}
+RuntimeMaxFileSize={{ k3s_2c4g_node_baseline_journald.runtime_max_file_size }}
+RateLimitIntervalSec={{ k3s_2c4g_node_baseline_journald.rate_limit_interval_sec }}
+RateLimitBurst={{ k3s_2c4g_node_baseline_journald.rate_limit_burst }}
+SyncIntervalSec={{ k3s_2c4g_node_baseline_journald.sync_interval_sec }}

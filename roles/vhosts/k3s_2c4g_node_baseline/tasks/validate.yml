@@ -1,0 +1,56 @@
+---
+- name: Verify journald disk usage
+  ansible.builtin.command:
+    argv: [journalctl, --disk-usage]
+  register: k3s_2c4g_validate_journal
+  changed_when: false
+  check_mode: false
+  when: k3s_2c4g_node_baseline_journald.enabled | bool
+
+- name: Verify active swap devices
+  ansible.builtin.command:
+    argv: [swapon, --show]
+  register: k3s_2c4g_validate_swap
+  changed_when: false
+  check_mode: false
+  when: k3s_2c4g_node_baseline_zram.enabled | bool
+
+- name: Verify zram device stats
+  ansible.builtin.command:
+    argv: [zramctl]
+  register: k3s_2c4g_validate_zram
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: k3s_2c4g_node_baseline_zram.enabled | bool
+
+- name: Verify active VM sysctl values
+  ansible.builtin.command:
+    argv:
+      - sysctl
+      - vm.swappiness
+      - vm.page-cluster
+      - vm.vfs_cache_pressure
+  register: k3s_2c4g_validate_sysctl
+  changed_when: false
+  check_mode: false
+  when: k3s_2c4g_node_baseline_sysctl.enabled | bool
+
+- name: Assert configured zram swap device is active
+  ansible.builtin.assert:
+    that:
+      - k3s_2c4g_node_baseline_zram.swap_device in (k3s_2c4g_validate_swap.stdout | default(''))
+    fail_msg: >-
+      Expected zram swap device {{ k3s_2c4g_node_baseline_zram.swap_device }}
+      to appear in `swapon --show`, got: {{ k3s_2c4g_validate_swap.stdout | default('') }}.
+  when:
+    - k3s_2c4g_node_baseline_zram.enabled | bool
+    - not ansible_check_mode
+
+- name: Report final baseline state
+  ansible.builtin.debug:
+    msg:
+      journald: "{{ k3s_2c4g_validate_journal.stdout | default('') | trim }}"
+      swap: "{{ k3s_2c4g_validate_swap.stdout_lines | default([]) }}"
+      zram: "{{ k3s_2c4g_validate_zram.stdout_lines | default([]) }}"
+      sysctl: "{{ k3s_2c4g_validate_sysctl.stdout_lines | default([]) }}"

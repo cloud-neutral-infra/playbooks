@@ -1,0 +1,18 @@
+---
+- name: Reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Restart systemd-journald
+  ansible.builtin.systemd_service:
+    name: systemd-journald
+    state: restarted
+
+- name: Activate zram swap device
+  ansible.builtin.include_tasks: activate_zram.yml
+
+- name: Apply sysctl settings
+  ansible.builtin.command:
+    argv: [sysctl, --system]
+  register: k3s_2c4g_sysctl_apply
+  changed_when: true

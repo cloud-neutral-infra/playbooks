@@ -1,0 +1,81 @@
+---
+- name: Record disk and journal usage before applying limits
+  ansible.builtin.command:
+    argv: [journalctl, --disk-usage]
+  register: k3s_2c4g_journal_before
+  changed_when: false
+
+- name: Show journal usage before applying limits
+  ansible.builtin.debug:
+    msg: "{{ k3s_2c4g_journal_before.stdout | default('') | trim }}"
+
+- name: Ensure journald drop-in directory exists
+  ansible.builtin.file:
+    path: "{{ k3s_2c4g_node_baseline_journald.dropin_path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Render journald retention drop-in
+  ansible.builtin.template:
+    src: journald-limits.conf.j2
+    dest: "{{ k3s_2c4g_node_baseline_journald.dropin_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+  notify: Restart systemd-journald
+
+- name: Ensure systemd-journald unit drop-in directory exists
+  ansible.builtin.file:
+    path: "{{ k3s_2c4g_node_baseline_journald.service_dropin_path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: k3s_2c4g_node_baseline_journald.service_dropin_enabled | bool
+
+- name: Render systemd-journald memory limits drop-in
+  ansible.builtin.template:
+    src: journald-service-limits.conf.j2
+    dest: "{{ k3s_2c4g_node_baseline_journald.service_dropin_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+  when: k3s_2c4g_node_baseline_journald.service_dropin_enabled | bool
+  notify:
+    - Reload systemd
+    - Restart systemd-journald
+
+- name: Apply journald configuration before rotating and vacuuming
+  ansible.builtin.meta: flush_handlers
+
+- name: Rotate active journal before vacuum
+  ansible.builtin.command:
+    argv: [journalctl, --rotate]
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Vacuum archived journals to configured size and retention
+  ansible.builtin.command:
+    argv:
+      - journalctl
+      - "--vacuum-size={{ k3s_2c4g_node_baseline_journald.vacuum_size }}"
+      - "--vacuum-time={{ k3s_2c4g_node_baseline_journald.vacuum_time }}"
+  register: k3s_2c4g_journal_vacuum
+  changed_when: >-
+    'freed 0B' not in ((k3s_2c4g_journal_vacuum.stdout | default('')) ~ '\n' ~
+                       (k3s_2c4g_journal_vacuum.stderr | default('')))
+  when: not ansible_check_mode
+
+- name: Record disk and journal usage after applying limits
+  ansible.builtin.command:
+    argv: [journalctl, --disk-usage]
+  register: k3s_2c4g_journal_after
+  changed_when: false
+
+- name: Show journal usage after applying limits
+  ansible.builtin.debug:
+    msg: "{{ k3s_2c4g_journal_after.stdout | default('') | trim }}"

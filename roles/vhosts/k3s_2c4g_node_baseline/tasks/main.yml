@@ -1,0 +1,37 @@
+---
+- name: Validate baseline inputs and host prerequisites
+  ansible.builtin.import_tasks: preflight.yml
+  tags:
+    - always
+    - preflight
+
+- name: Configure journald retention and memory limits
+  ansible.builtin.import_tasks: journald.yml
+  when: k3s_2c4g_node_baseline_journald.enabled | bool
+  tags:
+    - journald
+
+- name: Configure zstd zram swap with fail-closed K3s guard
+  ansible.builtin.import_tasks: zram.yml
+  when: k3s_2c4g_node_baseline_zram.enabled | bool
+  tags:
+    - zram
+
+- name: Configure zram VM sysctls
+  ansible.builtin.import_tasks: sysctl.yml
+  when: k3s_2c4g_node_baseline_sysctl.enabled | bool
+  tags:
+    - sysctl
+
+- name: Flush pending baseline handlers before validation
+  ansible.builtin.meta: flush_handlers
+  tags:
+    - journald
+    - zram
+    - sysctl
+    - validate
+
+- name: Verify final baseline state
+  ansible.builtin.import_tasks: validate.yml
+  tags:
+    - validate
