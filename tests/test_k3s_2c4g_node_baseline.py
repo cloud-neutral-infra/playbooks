@@ -61,6 +61,14 @@ class K3s2c4gNodeBaselineTest(unittest.TestCase):
         self.assertTrue(guard["require_cgroup_v2"])
         self.assertTrue(guard["require_fail_swap_on_false"])
 
+        prune = defaults["k3s_2c4g_node_baseline_image_prune"]
+        self.assertTrue(prune["enabled"])
+        self.assertEqual(prune["script_path"], "/usr/local/sbin/k3s-image-prune")
+        self.assertEqual(prune["timer_path"], "/etc/systemd/system/k3s-image-prune.timer")
+        self.assertEqual(prune["on_calendar"], "*-*-* 04:15:00")
+        self.assertEqual(prune["randomized_delay_sec"], "15m")
+        self.assertEqual(prune["timeout_start_sec"], 300)
+
     def test_no_hardcoded_prod_host_or_ip(self):
         targets = [PLAYBOOK, SCRIPT, *sorted(ROLE_DIR.rglob("*"))]
         for path in targets:

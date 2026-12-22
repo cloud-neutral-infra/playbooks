@@ -56,3 +56,14 @@ k3s_2c4g_node_baseline_k3s_swap_guard:
   # Optional explicit override; otherwise auto-detected from k3s config.yaml or hostname.
   node_name: ""
   timeout_seconds: 15
+
+k3s_2c4g_node_baseline_image_prune:
+  enabled: true
+  script_path: /usr/local/sbin/k3s-image-prune
+  service_path: /etc/systemd/system/k3s-image-prune.service
+  timer_path: /etc/systemd/system/k3s-image-prune.timer
+  containerd_socket: /run/k3s/containerd/containerd.sock
+  # Run daily during off-peak window (node local timezone) with randomized jitter.
+  on_calendar: "*-*-* 04:15:00"
+  randomized_delay_sec: 15m
+  timeout_start_sec: 300

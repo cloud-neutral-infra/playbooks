@@ -23,12 +23,19 @@
   tags:
     - sysctl
 
+- name: Configure daily K3s unused containerd image prune timer
+  ansible.builtin.import_tasks: image_prune.yml
+  when: k3s_2c4g_node_baseline_image_prune.enabled | bool
+  tags:
+    - image_prune
+
 - name: Flush pending baseline handlers before validation
   ansible.builtin.meta: flush_handlers
   tags:
     - journald
     - zram
     - sysctl
+    - image_prune
     - validate
 
 - name: Verify final baseline state

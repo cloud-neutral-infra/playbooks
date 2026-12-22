@@ -1,0 +1,35 @@
+---
+- name: Install k3s-image-prune script
+  ansible.builtin.template:
+    src: k3s-image-prune.sh.j2
+    dest: "{{ k3s_2c4g_node_baseline_image_prune.script_path }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install k3s-image-prune systemd service unit
+  ansible.builtin.template:
+    src: k3s-image-prune.service.j2
+    dest: "{{ k3s_2c4g_node_baseline_image_prune.service_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Install k3s-image-prune systemd timer unit
+  ansible.builtin.template:
+    src: k3s-image-prune.timer.j2
+    dest: "{{ k3s_2c4g_node_baseline_image_prune.timer_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Flush systemd reload before enabling k3s-image-prune.timer
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start k3s-image-prune.timer
+  ansible.builtin.systemd_service:
+    name: k3s-image-prune.timer
+    enabled: true
+    state: started
