@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ENDPOINT="${CRI_RUNTIME_ENDPOINT:-unix://{{ k3s_2c4g_node_baseline_image_prune.containerd_socket }}}"
+BEFORE_DISK=$(df -h / | awk 'NR==2{print $3"/"$2" ("$5")"}')
+BEFORE_COUNT=$(crictl --runtime-endpoint "$ENDPOINT" images -q | wc -l)
+
+logger -t k3s-image-prune "start: disk=${BEFORE_DISK} images=${BEFORE_COUNT}"
+# Safe prune: only removes images not referenced by any running container.
+# Continue past transient per-image DeadlineExceeded responses.
+crictl --runtime-endpoint "$ENDPOINT" rmi --prune 2>&1 | logger -t k3s-image-prune || true
+
+AFTER_DISK=$(df -h / | awk 'NR==2{print $3"/"$2" ("$5")"}')
+AFTER_COUNT=$(crictl --runtime-endpoint "$ENDPOINT" images -q | wc -l)
+logger -t k3s-image-prune "done: disk=${AFTER_DISK} images=${AFTER_COUNT}"
+echo "k3s-image-prune: ${BEFORE_COUNT} -> ${AFTER_COUNT} images, disk ${BEFORE_DISK} -> ${AFTER_DISK}"

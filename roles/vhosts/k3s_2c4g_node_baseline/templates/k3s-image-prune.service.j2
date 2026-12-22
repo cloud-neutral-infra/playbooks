@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily prune of unused K3s containerd images (crictl rmi --prune)
+After=k3s.service
+ConditionPathExists={{ k3s_2c4g_node_baseline_image_prune.containerd_socket }}
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+TimeoutStartSec={{ k3s_2c4g_node_baseline_image_prune.timeout_start_sec }}
+ExecStart={{ k3s_2c4g_node_baseline_image_prune.script_path }}

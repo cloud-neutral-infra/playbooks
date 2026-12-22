@@ -1,0 +1,10 @@
+[Unit]
+Description=Run k3s-image-prune daily during off-peak window
+
+[Timer]
+OnCalendar={{ k3s_2c4g_node_baseline_image_prune.on_calendar }}
+RandomizedDelaySec={{ k3s_2c4g_node_baseline_image_prune.randomized_delay_sec }}
+Persistent=true
+
+[Install]
+WantedBy=timers.target
