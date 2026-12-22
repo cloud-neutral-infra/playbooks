@@ -16,8 +16,6 @@ not install process metrics.
 The resulting regional edge set is:
 
 ```text
-xconnect-apisix.service             APISIX standalone data plane
-xconnect-apisix-config.service      PG JSONB API + synchronizer supervisor
 caddy.service                       TLS and public entry point
 xray.service                        XHTTP Xray
 xray-tcp.service                    TCP Xray
@@ -29,8 +27,12 @@ vault-agent-tls.service             Vault certificate renewal
 vector.service                      logs and metric shipping
 ```
 
+> **Retired:** `xconnect-apisix.service` and `xconnect-apisix-config.service`
+> (`deploy_apisix_pg_gateway.yml` / `roles/vhosts/apisix_pg_gateway`) have been
+> removed; regional edge routing is superseded by `fluxgate` (and Caddy/Xray
+> Unix sockets).
+
 Only the old split host-metrics unit files are stopped, disabled, and removed
-when both metrics binaries are present. APISIX remains two services because
-its config API/synchronizer must be restarted independently from the data
-plane; Caddy, Vault Agent, Vector, and both Xray transports remain independent
-because they have different state and failure boundaries.
+when both metrics binaries are present. Caddy, Vault Agent, Vector, and both
+Xray transports remain independent because they have different state and
+failure boundaries.
