@@ -10,7 +10,7 @@ class K3sPlatformNodeIdentityTests(unittest.TestCase):
         defaults = (ROOT / 'roles/vhosts/k3s-cluster-server/defaults/main.yml').read_text()
         self.assertIn('node-name: "{{ k3s_platform_node_name }}"', source)
         self.assertIn('k3s_platform_node_name: "{{ inventory_hostname }}"', defaults)
-        self.assertIn('write-kubeconfig-mode: "{{ k3s_platform_write_kubeconfig_mode }}"', source)
+        self.assertIn('write-kubeconfig-mode: "{{ k3s_platform_write_kubeconfig_mode | default(\'0600\') }}"', source)
         install_tasks = (ROOT / 'roles/vhosts/k3s-cluster-server/tasks/bootstrap.yml').read_text()
         self.assertIn('INSTALL_K3S_VERSION: "{{ k3s_platform_k3s_version }}"', install_tasks)
         preflight = (ROOT / 'roles/vhosts/k3s-cluster-server/tasks/preflight.yml').read_text()
