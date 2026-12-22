@@ -33,7 +33,7 @@ OS 方案参考 [common three-role-design.md](../../common/three-role-design.md)
 | --- | --- | --- | --- |
 | `root` | `root` | 聚焦基础：OS/集群初始化、恢复、Flux CD、GEO、Ingress、身份和权限管理 | 管理配置由 GitOps 声明，使用独立管理主体及明确 ClusterRole；审计危险操作；管理凭据不注入应用。主机 root 保留恢复入口，其实际能力不能被 Kubernetes RBAC 对抗。 |
 | `operator` | `operator` | 聚焦业务：被授权服务的状态、发布和日常维护 | 业务配置及操作范围由 GitOps 动态管理，按 namespace、资源、动作和必要时资源名授权；不授予集群管理员、RBAC 提权、节点代理或直接读取 Secret。 |
-| `auditor` | `auditor` | 聚焦迁移核对、在线分析、审计和安全评审 | 可通过 GitOps 授权查看所有 Kubernetes 资源，包括 Secret；只能读取，禁止集群/业务状态变更、exec/attach、proxy、token 签发、模拟及提权；源数据读取另由数据库 owner 授权。 |
+| `auditor` | `auditor` | 聚焦迁移核对、在线分析、审计和安全评审 | 只能读取 GitOps 显式授权的集群状态与非秘密资源（默认排除 `secrets` 与原始 `pods/log`）；禁止集群/业务状态变更、exec/attach、proxy、token 签发、模拟及提权；源数据读取另由数据库 owner 授权。 |
 
 主体是独立的 Kubernetes 身份，不以 Linux 用户名、context 名或 `sudo kubectl` 冒充身份隔离。主体采用三个通用名字，OIDC 或证书的实际映射由固定 GitOps 声明驱动；不同集群与环境使用不同凭据及信任范围。集群身份和凭据版本参与校验，部署批次不参与用户名或 RBAC 名称拼接。
 

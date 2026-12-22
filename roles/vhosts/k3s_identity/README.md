@@ -77,9 +77,10 @@ startup files to set KUBECONFIG to the user's own default only when the caller
 has not supplied KUBECONFIG. Other shells and non-interactive callers must set
 KUBECONFIG explicitly. The role verifies the profile and real authenticated
 identity without granting access to the server admin config. Real `kubectl auth whoami` and `can-i` must
-match caller-defined allow/deny cases. Secret read access follows the explicit
-per-identity GitOps contract rather than a blanket Playbooks denial; the
-declared auditor role may read Secrets while remaining unable to mutate
+match caller-defined allow/deny cases. Secret and raw pod-log access are
+excluded from `auditor` by default in `prod-k3s-v6` (`auditor-rbac.yaml`) and
+must stay governed explicitly by the per-identity GitOps contract; the
+declared auditor role remains strictly read-only and unable to mutate
 resources. Root is cluster-admin, so its acceptance checks prove allowed
 administrative capabilities and do not require an artificial denial case.
 Operator must include declared allow and cross-scope deny probes. Exec/attach/
