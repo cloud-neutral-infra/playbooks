@@ -558,3 +558,10 @@ ansible-playbook -i inventory/terraform_cmdb.py deploy_console_svc_plus.yml \
 ## License
 
 见 [LICENSE](LICENSE)。
+
+## License
+
+`Apache-2.0 AND LicenseRef-MITNC-1.0`
+
+- Primary license: [Apache-2.0](LICENSE)
+- Supplemental addendum: [LICENSE-MITNC-1.0](LICENSE-MITNC-1.0) (NO CLAUDE License / `MITNC-1.0`, referencing <https://github.com/the-shop/mitnc>; applies to Cloud Neutral Infra original works and modifications only while preserving upstream/third-party notices).
