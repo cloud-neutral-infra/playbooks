@@ -1,4 +1,6 @@
 ---
+# Deprecated: APISIX core gateway role retained for backward compatibility.
+# See docs/apisix-legacy-migration-plan.md for active callers and retirement gates.
 - name: Deploy managed api.svc.plus service
   hosts: "{{ apisix_service_hosts | default('apisix') }}"
   gather_facts: false
