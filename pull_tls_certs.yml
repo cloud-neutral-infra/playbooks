@@ -1,0 +1,326 @@
+---
+# Idempotent, zero-downtime TLS certificate sync from Vault for standalone edge proxy nodes.
+#
+# Updates ONLY existing target certificate files whose SHA-256 differs from Vault,
+# preserving exact owner:group and mode (for example root:fluxgate 0640 on jp-xconnect-05
+# versus root:root 0644/0600 on other nodes).
+#
+# On change, backs up prior files to /var/backups/tls-rotation-auto/<timestamp>/,
+# atomically replaces them, validates config, and hot-reloads:
+#   - Fluxgate: fluxgate validate && systemctl kill -s HUP --kill-who=main fluxgate.service
+#   - HAProxy:  haproxy -c && systemctl reload haproxy.service
+#
+# Intentionally NEVER restarts xconnect-proxy-xray.service (avoids dropping live XHTTP connections).
+# Skips gracefully when no target files exist or Vault credentials are not configured on the host.
+- name: Synchronize edge TLS certificates from Vault without downtime
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: true
+  vars:
+    tls_cert_sync_enabled: true
+    tls_cert_vault_secret_path_default: kv/data/CICD/domains/svc.plus
+    tls_cert_vault_env_files:
+      - /etc/ansible-pull/tls-vault.env
+      - /root/init.sh
+    tls_cert_min_valid_seconds: 2592000
+    tls_cert_backup_root: /var/backups/tls-rotation-auto
+    tls_cert_targets:
+      - path: /etc/caddy/tls/agent-proxy.crt
+        kind: crt
+        engine: xray
+      - path: /etc/caddy/tls/agent-proxy.key
+        kind: key
+        engine: xray
+      - path: /etc/fluxgate/tls/agent-proxy.crt
+        kind: crt
+        engine: fluxgate
+      - path: /etc/fluxgate/tls/agent-proxy.key
+        kind: key
+        engine: fluxgate
+      - path: /etc/haproxy/certs/agent-proxy.pem
+        kind: pem
+        engine: haproxy
+  tasks:
+    - name: Check which TLS certificate target files exist on this host
+      ansible.builtin.stat:
+        path: "{{ item.path }}"
+        get_checksum: true
+        checksum_algorithm: sha256
+      loop: "{{ tls_cert_targets }}"
+      loop_control:
+        label: "{{ item.path }}"
+      register: tls_cert_target_stats
+      when: tls_cert_sync_enabled | bool
+
+    - name: Record existing TLS certificate target files
+      ansible.builtin.set_fact:
+        tls_cert_existing_targets: >-
+          {{
+            tls_cert_target_stats.results
+            | selectattr('stat.exists', 'equalto', true)
+            | map(attribute='item')
+            | list
+          }}
+      when: tls_cert_sync_enabled | bool
+
+    - name: Resolve Vault connection settings without executing host scripts
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            import json, os, re, sys
+            keys = ("VAULT_ADDR", "VAULT_TLS_SECRET_PATH", "VAULT_TOKEN")
+            vals = {k: os.environ.get(k, "").strip() for k in keys}
+            env_files = json.loads(sys.argv[1])
+            pattern = re.compile(r"^\s*(?:export\s+)?(VAULT_ADDR|VAULT_TLS_SECRET_PATH|VAULT_TOKEN)\s*=\s*(.+?)\s*$")
+            for path in env_files:
+                if all(vals[k] for k in keys):
+                    break
+                if not os.path.isfile(path):
+                    continue
+                with open(path, "r", encoding="utf-8", errors="ignore") as fh:
+                    for raw in fh:
+                        if raw.lstrip().startswith("#"):
+                            continue
+                        m = pattern.match(raw)
+                        if not m:
+                            continue
+                        k, v = m.group(1), m.group(2).strip()
+                        if vals[k]:
+                            continue
+                        if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+                            v = v[1:-1]
+                        else:
+                            v = v.split(" #", 1)[0].strip()
+                        if "$" in v or "`" in v:
+                            continue
+                        vals[k] = v
+            print(json.dumps(vals))
+          - "{{ tls_cert_vault_env_files | to_json }}"
+      register: tls_cert_vault_env_raw
+      changed_when: false
+      no_log: true
+      when:
+        - tls_cert_sync_enabled | bool
+        - (tls_cert_existing_targets | default([])) | length > 0
+
+    - name: Parse resolved Vault connection settings
+      ansible.builtin.set_fact:
+        tls_cert_vault_addr: "{{ (tls_cert_vault_env_raw.stdout | from_json).VAULT_ADDR | default('', true) | regex_replace('/+$', '') }}"
+        tls_cert_vault_secret_path: "{{ ((tls_cert_vault_env_raw.stdout | from_json).VAULT_TLS_SECRET_PATH | default('', true)) or tls_cert_vault_secret_path_default }}"
+        tls_cert_vault_token: "{{ (tls_cert_vault_env_raw.stdout | from_json).VAULT_TOKEN | default('', true) }}"
+      no_log: true
+      when:
+        - tls_cert_sync_enabled | bool
+        - (tls_cert_existing_targets | default([])) | length > 0
+
+    - name: Report graceful skip when Vault settings are absent
+      ansible.builtin.debug:
+        msg: "Skipping TLS cert sync: VAULT_ADDR or VAULT_TOKEN is not configured on this host."
+      when:
+        - tls_cert_sync_enabled | bool
+        - (tls_cert_existing_targets | default([])) | length > 0
+        - (tls_cert_vault_addr | default('') | length == 0) or (tls_cert_vault_token | default('') | length == 0)
+
+    - name: Fetch, validate, atomically rotate, and hot-reload changed TLS certificates
+      when:
+        - tls_cert_sync_enabled | bool
+        - (tls_cert_existing_targets | default([])) | length > 0
+        - (tls_cert_vault_addr | default('') | length > 0)
+        - (tls_cert_vault_token | default('') | length > 0)
+      block:
+        - name: Create restricted temporary directory for TLS rotation
+          ansible.builtin.tempfile:
+            state: directory
+            prefix: pull-tls-certs-
+          register: tls_cert_tmpdir
+
+        - name: Enforce 0700 permissions on temporary directory
+          ansible.builtin.file:
+            path: "{{ tls_cert_tmpdir.path }}"
+            state: directory
+            owner: root
+            group: root
+            mode: "0700"
+
+        - name: Fetch TLS certificate bundle from Vault KV
+          ansible.builtin.uri:
+            url: "{{ tls_cert_vault_addr }}/v1/{{ tls_cert_vault_secret_path | regex_replace('^/+', '') }}"
+            method: GET
+            headers:
+              X-Vault-Token: "{{ tls_cert_vault_token }}"
+            return_content: true
+            status_code: 200
+            timeout: 20
+          register: tls_cert_vault_resp
+          no_log: true
+
+        - name: Decode and validate certificate bundle into temporary directory
+          ansible.builtin.command:
+            argv:
+              - python3
+              - -c
+              - |
+                import base64, hashlib, json, os, subprocess, sys
+                tmpdir = sys.argv[1]
+                min_valid = int(sys.argv[2])
+                check_host = sys.argv[3]
+                payload = json.loads(sys.stdin.read())
+                data = payload.get("data", {})
+                if isinstance(data, dict) and isinstance(data.get("data"), dict):
+                    data = data["data"]
+                crt_b64 = data.get("tls_fullchain_pem_b64", "")
+                key_b64 = data.get("tls_key_pem_b64", "")
+                if not crt_b64 or not key_b64:
+                    raise SystemExit("Vault TLS secret is missing tls_fullchain_pem_b64 or tls_key_pem_b64")
+                crt_bytes = base64.b64decode(crt_b64, validate=True)
+                key_bytes = base64.b64decode(key_b64, validate=True)
+                sep = b"" if crt_bytes.endswith(b"\n") else b"\n"
+                pem_bytes = crt_bytes + sep + key_bytes
+                paths = {
+                    "crt": os.path.join(tmpdir, "agent-proxy.crt"),
+                    "key": os.path.join(tmpdir, "agent-proxy.key"),
+                    "pem": os.path.join(tmpdir, "agent-proxy.pem"),
+                }
+                for kind, content in (("crt", crt_bytes), ("key", key_bytes), ("pem", pem_bytes)):
+                    fd = os.open(paths[kind], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                    with os.fdopen(fd, "wb") as fh:
+                        fh.write(content)
+                subprocess.run(
+                    ["openssl", "x509", "-in", paths["crt"], "-noout", "-checkend", str(min_valid)],
+                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                if check_host:
+                    subprocess.run(
+                        ["openssl", "x509", "-in", paths["crt"], "-noout", "-checkhost", check_host],
+                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    )
+                crt_pub = subprocess.check_output(
+                    ["openssl", "x509", "-in", paths["crt"], "-pubkey", "-noout"],
+                    stderr=subprocess.DEVNULL,
+                )
+                crt_pub_der = subprocess.check_output(
+                    ["openssl", "pkey", "-pubin", "-outform", "DER"],
+                    input=crt_pub, stderr=subprocess.DEVNULL,
+                )
+                key_pub_der = subprocess.check_output(
+                    ["openssl", "pkey", "-in", paths["key"], "-pubout", "-outform", "DER"],
+                    stderr=subprocess.DEVNULL,
+                )
+                if hashlib.sha256(crt_pub_der).digest() != hashlib.sha256(key_pub_der).digest():
+                    raise SystemExit("TLS certificate and private key public keys do not match")
+                digests = {k: hashlib.sha256(v).hexdigest() for k, v in (("crt", crt_bytes), ("key", key_bytes), ("pem", pem_bytes))}
+                print(json.dumps(digests))
+              - "{{ tls_cert_tmpdir.path }}"
+              - "{{ tls_cert_min_valid_seconds | string }}"
+              - "{{ ansible_facts.fqdn | default(inventory_hostname) }}"
+            stdin: "{{ tls_cert_vault_resp.content }}"
+          register: tls_cert_staged_digests_raw
+          changed_when: false
+          no_log: true
+
+        - name: Initialize list of existing target files needing rotation
+          ansible.builtin.set_fact:
+            tls_cert_staged_digests: "{{ tls_cert_staged_digests_raw.stdout | from_json }}"
+            tls_cert_targets_to_update: []
+
+        - name: Collect existing target files whose SHA-256 differs from Vault
+          ansible.builtin.set_fact:
+            tls_cert_targets_to_update: "{{ tls_cert_targets_to_update + [item.item] }}"
+          loop: "{{ tls_cert_target_stats.results }}"
+          loop_control:
+            label: "{{ item.item.path }}"
+          when:
+            - item.stat.exists
+            - item.stat.checksum != tls_cert_staged_digests[item.item.kind]
+
+        - name: Back up and atomically replace changed TLS target files preserving ownership and mode
+          ansible.builtin.command:
+            argv:
+              - python3
+              - -c
+              - |
+                import datetime, json, os, shutil, stat, sys
+                tmpdir = sys.argv[1]
+                backup_root = sys.argv[2]
+                targets = json.loads(sys.argv[3])
+                src_map = {
+                    "crt": os.path.join(tmpdir, "agent-proxy.crt"),
+                    "key": os.path.join(tmpdir, "agent-proxy.key"),
+                    "pem": os.path.join(tmpdir, "agent-proxy.pem"),
+                }
+                ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+                backup_dir = os.path.join(backup_root, ts)
+                os.makedirs(backup_dir, mode=0o700, exist_ok=True)
+                os.chmod(backup_root, 0o700)
+                os.chmod(backup_dir, 0o700)
+                changed_engines = set()
+                for entry in targets:
+                    dst = entry["path"]
+                    src = src_map[entry["kind"]]
+                    st = os.stat(dst)
+                    bkp_name = dst.lstrip("/").replace("/", "__")
+                    bkp_path = os.path.join(backup_dir, bkp_name)
+                    shutil.copy2(dst, bkp_path)
+                    os.chown(bkp_path, 0, 0)
+                    os.chmod(bkp_path, 0o600)
+                    stage = os.path.join(
+                        os.path.dirname(dst),
+                        f".{os.path.basename(dst)}.tmp.{os.getpid()}",
+                    )
+                    try:
+                        shutil.copyfile(src, stage)
+                        os.chown(stage, st.st_uid, st.st_gid)
+                        os.chmod(stage, stat.S_IMODE(st.st_mode))
+                        os.replace(stage, dst)
+                    except Exception:
+                        if os.path.exists(stage):
+                            os.unlink(stage)
+                        raise
+                    changed_engines.add(entry["engine"])
+                print(json.dumps(sorted(changed_engines)))
+              - "{{ tls_cert_tmpdir.path }}"
+              - "{{ tls_cert_backup_root }}"
+              - "{{ tls_cert_targets_to_update | to_json }}"
+          register: tls_cert_changed_engines_raw
+          changed_when: true
+          when: tls_cert_targets_to_update | length > 0
+
+        - name: Record engines whose TLS certificates changed
+          ansible.builtin.set_fact:
+            tls_cert_changed_engines: "{{ tls_cert_changed_engines_raw.stdout | from_json }}"
+          when: tls_cert_targets_to_update | length > 0
+
+        - name: Validate and hot-reload Fluxgate via SIGHUP
+          ansible.builtin.shell: |
+            set -euo pipefail
+            /usr/local/bin/fluxgate validate --config /etc/fluxgate/Fluxgatefile
+            systemctl kill -s HUP --kill-who=main fluxgate.service
+          args:
+            executable: /bin/bash
+          changed_when: true
+          when:
+            - tls_cert_targets_to_update | length > 0
+            - "'fluxgate' in (tls_cert_changed_engines | default([]))"
+
+        - name: Validate and reload HAProxy seamlessly
+          ansible.builtin.shell: |
+            set -euo pipefail
+            /usr/sbin/haproxy -c -f /etc/haproxy/haproxy.cfg
+            systemctl reload haproxy.service
+          args:
+            executable: /bin/bash
+          changed_when: true
+          when:
+            - tls_cert_targets_to_update | length > 0
+            - "'haproxy' in (tls_cert_changed_engines | default([]))"
+      always:
+        - name: Clean up temporary TLS rotation directory
+          ansible.builtin.file:
+            path: "{{ tls_cert_tmpdir.path }}"
+            state: absent
+          when:
+            - tls_cert_tmpdir is defined
+            - tls_cert_tmpdir.path is defined
