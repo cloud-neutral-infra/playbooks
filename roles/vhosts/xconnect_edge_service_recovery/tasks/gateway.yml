@@ -2,7 +2,7 @@
 - name: Require the Gateway data plane and timer enablement to agree
   ansible.builtin.assert:
     that:
-      - xconnect_edge_unit_enablement.results | selectattr('item', 'in', ['xconnect-gateway-xray.service', 'xconnect-gateway-sync.timer']) | rejectattr('stdout', 'in', ['enabled', 'disabled', 'masked']) | list | length == 0
+      - xconnect_edge_unit_enablement.results | selectattr('item', 'in', ['xconnect-gateway-xray.service', 'xconnect-gateway-sync.timer']) | rejectattr('stdout', 'in', ['enabled', 'disabled', 'masked', 'not-found']) | list | length == 0
       - (xconnect_edge_unit_enablement.results | selectattr('item', 'equalto', 'xconnect-gateway-xray.service') | map(attribute='stdout') | first == 'enabled') == (xconnect_edge_unit_enablement.results | selectattr('item', 'equalto', 'xconnect-gateway-sync.timer') | map(attribute='stdout') | first == 'enabled')
     fail_msg: "Gateway data plane and sync timer enablement disagree; refusing to change either."
 

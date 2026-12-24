@@ -7,9 +7,11 @@
 # 2. pull_flux_controller_limits.yml: Enforces Flux controller resource bounds (automatically skipped on non-k3s bare metal).
 # 3. pull_observability_agent.yml: Converges monitoring exporters (node, process, blackbox) and Vector agent,
 #    automatically retaining billing snapshot ingest (port 8686) and fan-out credentials.
+# 4. pull_tls_certs.yml: Syncs renewed TLS certs from Vault to existing targets preserving owner/mode
+#    and hot-reloads Fluxgate/HAProxy without restarting xconnect-proxy-xray.service.
 #
 # Invocation via systemd:
-#   ansible-pull -U https://github.com/ai-workspace-infra/playbooks.git -C main \
+#   ansible-pull -U https://github.com/shipyard-platform/playbooks.git -C main \
 #     -d /var/lib/ansible-pull/playbooks -i localhost, pull_convergence.yml
 - import_playbook: pull_gitops_declaration.yml
 - import_playbook: pull_flux_controller_limits.yml
@@ -19,5 +21,6 @@
 - import_playbook: pull_haproxy_weights.yml
 - import_playbook: pull_fluxgate_virtual_entrypoints.yml
 - import_playbook: pull_observability_agent.yml
+- import_playbook: pull_tls_certs.yml
 
 - import_playbook: pull_xconnect_edge_service_recovery.yml
