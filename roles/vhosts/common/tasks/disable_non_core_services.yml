@@ -12,5 +12,6 @@
   when:
     - ansible_os_family != 'Darwin'
     - item in (ansible_facts.services | default({}))
+    - not (item == 'fail2ban.service' and (common_fail2ban_enabled | default(false) | bool))
   failed_when: false
   become: true
